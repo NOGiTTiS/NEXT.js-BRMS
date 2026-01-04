@@ -1,0 +1,141 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  user
+  admin
+}
+
+enum BookingStatus {
+  pending
+  approved
+  rejected
+}
+
+// ตารางผู้ใช้งาน (ตรงกับ Users ในรูป)
+model User {
+  id          String   @id @default(cuid())
+  username    String   @unique
+  password    String
+  firstName   String   @map("first_name") // map ชื่อ field ให้ตรงกับ db เดิมถ้าต้องการ หรือใช้ camelCase แบบ JS
+  lastName    String   @map("last_name")
+  email       String   @unique
+  phone       String?
+  role        Role     @default(user)
+  resetToken  String?  @map("reset_token")
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relationships
+  bookings    Booking[]
+  auditLogs   AuditLog[]
+
+  @@map("users") // ชื่อตารางใน DB จริง
+}
+
+// ตารางห้องประชุม (ตรงกับ Rooms ในรูป)
+model Room {
+  id          String   @id @default(cuid())
+  name        String
+  capacity    Int
+  description String?  @db.Text
+  color       String   @default("#3b82f6") // เพิ่มเพื่อใช้แสดงในปฏิทิน
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relationships
+  bookings    Booking[]
+
+  @@map("rooms")
+}
+
+// ตารางอุปกรณ์ (ตรงกับ Equipments ในรูป)
+model Equipment {
+  id          String   @id @default(cuid())
+  name        String
+  description String?  @db.Text
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relationships
+  bookings    BookingEquipment[]
+
+  @@map("equipments")
+}
+
+// ตารางการจอง (ตรงกับ Bookings ในรูป)
+model Booking {
+  id              String        @id @default(cuid())
+  subject         String        // หัวข้อการประชุม
+  department      String        // แผนก/กลุ่มสาระ
+  phone           String?       // เบอร์ติดต่อผู้จอง
+  attendees       Int           // จำนวนผู้เข้าร่วม
+  startTime       DateTime      @map("start_time")
+  endTime         DateTime      @map("end_time")
+  note            String?       @db.Text
+  roomLayoutImage String?       @map("room_layout_image")
+  status          BookingStatus @default(pending)
+  adminId         String?       @map("admin_id") // ID ของแอดมินที่อนุมัติ
+  
+  // FK
+  userId          String        @map("user_id")
+  user            User          @relation(fields: [userId], references: [id])
+  
+  roomId          String        @map("room_id")
+  room            Room          @relation(fields: [roomId], references: [id])
+
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  // Relationships
+  equipments      BookingEquipment[]
+
+  @@index([startTime, endTime])
+  @@map("bookings")
+}
+
+// ตารางเชื่อมระหว่าง การจอง <-> อุปกรณ์ (Many-to-Many Explicit)
+model BookingEquipment {
+  id            String    @id @default(cuid())
+  bookingId     String    @map("booking_id")
+  equipmentId   String    @map("equipment_id")
+  
+  booking       Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  equipment     Equipment @relation(fields: [equipmentId], references: [id], onDelete: Cascade)
+
+  @@map("booking_equipments")
+}
+
+// ตารางเก็บ Log การใช้งาน (ตรงกับ Audit Logs ในรูป)
+model AuditLog {
+  id          String   @id @default(cuid())
+  userId      String?  @map("user_id")
+  user        User?    @relation(fields: [userId], references: [id])
+  username    String?
+  action      String
+  details     String?  @db.Text
+  ipAddress   String?  @map("ip_address")
+  
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+// ตารางตั้งค่าระบบ (ตรงกับ Settings ในรูป)
+model Setting {
+  settingName  String @id @map("setting_name")
+  settingValue String? @db.Text @map("setting_value")
+
+  @@map("settings")
+}
